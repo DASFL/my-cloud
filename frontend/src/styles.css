@@ -1,0 +1,42 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #253044;
+  background: #f5f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  line-height: 1.6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+a { color: #344fbc; text-underline-offset: 0.2em; }
+a:hover { color: #203887; }
+a:focus-visible, button:focus-visible { outline: 3px solid #8198ef; outline-offset: 4px; }
+.container { width: min(100% - 40px, 1080px); margin-inline: auto; }
+.site-header { background: #fff; border-bottom: 1px solid #dfe5ef; }
+.header-content { display: flex; flex-wrap: wrap; align-items: center; gap: 20px 32px; padding-block: 20px; }
+.brand { font-size: 1.4rem; font-weight: 750; text-decoration: none; color: #253044; }
+nav { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+nav a { color: #526078; text-decoration: none; }
+nav a.active { color: #344fbc; text-decoration: underline; font-weight: 600; }
+.user-name { margin-left: auto; color: #526078; overflow-wrap: anywhere; }
+.main-content { padding-block: 44px; }
+.panel { background: #fff; border: 1px solid #dfe5ef; border-radius: 14px; padding: clamp(24px, 5vw, 52px); }
+h1 { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.2; margin: 0 0 24px; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+p { margin: 0 0 18px; }
+p:last-child { margin-bottom: 0; }
+.lead { max-width: 640px; font-size: 1.2rem; }
+.eyebrow { color: #526078; font-size: 0.9rem; margin-bottom: 16px; }
+.muted { color: #526078; }
+.notice { background: #edf1ff; border: 1px solid #cbd5fa; border-radius: 10px; padding: 16px 20px; margin-bottom: 24px; }
+.notice-error { color: #7b2c30; background: #fff1f0; border-color: #ebc8c7; }
+button { font: inherit; cursor: pointer; color: #fff; background: #344fbc; border: 0; border-radius: 7px; padding: 10px 16px; }
+button:hover { background: #203887; }
+.skip-link { position: absolute; top: -80px; left: 20px; padding: 10px; background: #fff; z-index: 1; }
+.skip-link:focus { top: 8px; }
+@media (max-width: 600px) {
+  .container { width: calc(100% - 32px); }
+  .header-content { gap: 12px; }
+  nav { width: 100%; gap: 10px 16px; }
+  .user-name { width: 100%; margin-left: 0; font-size: 0.9rem; }
+  .main-content { padding-block: 24px; }
+}
