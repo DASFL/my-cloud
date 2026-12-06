@@ -8,6 +8,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest(path, options = {}) {
+  const { expectedStatus, ...requestOptions } = options;
   if (!path.startsWith('/api/')) {
     throw new Error('Используйте относительный адрес /api/.');
   }
@@ -20,7 +21,7 @@ export async function apiRequest(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const csrf = await apiRequest('/api/auth/csrf/');
+    const csrf = await apiRequest('/api/auth/csrf/', { signal: options.signal });
     if (typeof csrf?.csrf_token !== 'string' || !csrf.csrf_token) {
       throw new ApiError(0, null, 'Не удалось подготовить защищённый запрос.');
     }
@@ -29,7 +30,7 @@ export async function apiRequest(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(path, { ...options, method, headers, body, credentials: 'same-origin' });
+    response = await fetch(path, { ...requestOptions, method, headers, body, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, null, 'Нет связи с сервером. Попробуйте ещё раз.');
   }
@@ -49,6 +50,9 @@ export async function apiRequest(path, options = {}) {
     const message = typeof data?.detail === 'string'
       ? data.detail : `Запрос не выполнен (HTTP ${response.status}).`;
     throw new ApiError(response.status, data, message);
+  }
+  if (expectedStatus !== undefined && response.status !== expectedStatus) {
+    throw new ApiError(response.status, null, 'Сервер вернул неожиданный статус ответа.');
   }
   return data;
 }

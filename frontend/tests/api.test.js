@@ -72,3 +72,20 @@ test('network errors and external URLs are rejected', async () => {
   await assert.rejects(apiRequest('https://example.com/api/'));
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test('registration requires the expected 201 response', async () => {
+  for (const status of [201, 200]) {
+    mock.method(globalThis, 'fetch', async () => json({ id: 1 }, status));
+    if (status === 201) assert.deepEqual(await apiRequest('/api/example/', { expectedStatus: 201 }), { id: 1 });
+    else await assert.rejects(apiRequest('/api/example/', { expectedStatus: 201 }), ApiError);
+    mock.restoreAll();
+  }
+});
+
+test('cancellation signal applies to both CSRF bootstrap and mutation', async () => {
+  const controller = new AbortController();
+  const fetch = mock.method(globalThis, 'fetch', async (path) => path.endsWith('/csrf/') ? json({ csrf_token: 'token' }) : json({ id: 1 }, 201));
+  await apiRequest('/api/auth/register/', { method: 'POST', signal: controller.signal, expectedStatus: 201 });
+  assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => options.signal === controller.signal));
+  assert.ok(fetch.mock.calls.every(({ arguments: [, options] }) => !Object.hasOwn(options, 'expectedStatus')));
+});

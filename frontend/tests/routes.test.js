@@ -76,3 +76,23 @@ test('session errors offer a real retry and keep protected pages closed', () => 
   assert.ok(html.includes('Повторить проверку'));
   assert.ok(!html.includes('<h1>Мои файлы</h1>'));
 });
+
+test('registration markup contains labelled fields, hints and a password input', () => {
+  const html = render('/register');
+  for (const name of ['username', 'full_name', 'email', 'password']) {
+    assert.ok(html.includes(`for="register-${name}"`));
+    assert.ok(html.includes(`name="${name}"`));
+    assert.ok(html.includes(`id="${name}-hint"`));
+  }
+  assert.ok(html.includes('type="password"'));
+  assert.ok(html.includes('autoComplete="new-password"'));
+  assert.ok(html.includes('Зарегистрироваться'));
+  assert.ok(html.includes('Перейти ко входу'));
+});
+
+test('login placeholder displays registration success without authorizing the guest', () => {
+  const html = render({ pathname: '/login', state: { registrationComplete: true } });
+  assert.ok(html.includes('Аккаунт создан. Теперь можно войти.'));
+  assert.ok(html.includes('href="/register"'));
+  assert.ok(!html.includes('href="/files"'));
+});
