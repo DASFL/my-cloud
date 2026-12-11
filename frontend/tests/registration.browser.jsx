@@ -4,7 +4,7 @@ import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import App from '../src/App.jsx';
 import { createAppStore } from '../src/store/index.js';
-import { loadSession } from '../src/store/authSlice.js';
+import { loadSession, sessionAccepted } from '../src/store/authSlice.js';
 
 const host = document.getElementById('application');
 const originalFetch = window.fetch;
@@ -22,11 +22,12 @@ async function mount(reply = () => json({ id: 2 }, 201), user = null) {
   calls = [];
   window.fetch = async (path, options) => {
     calls.push({ path, options });
+    if (path === '/api/auth/me/') return json(user);
     if (path === '/api/auth/csrf/') return json({ csrf_token: 'browser-csrf-token' });
     return reply(path, options);
   };
   store = createAppStore();
-  store.dispatch(loadSession.fulfilled(user, 'test'));
+  store.dispatch(sessionAccepted(user));
   root = createRoot(host);
   await act(async () => root.render(<Provider store={store}><MemoryRouter initialEntries={['/register']}><App /></MemoryRouter></Provider>));
 }
@@ -86,7 +87,7 @@ test('POST с CSRF, 201, подтверждение и переход ко вх�
   assert(!JSON.stringify(store.getState()).includes(values.password));
   assert(!Object.values(localStorage).some((value) => value.includes(values.password)));
   assert(!Object.values(sessionStorage).some((value) => value.includes(values.password)));
-  assert(!host.querySelector('[name="password"]'));
+  assert(host.querySelector('[name="password"]').value === '');
 });
 
 test('400: занятый логин, сохранение всех полей и успешное повторение', async () => {
@@ -132,7 +133,7 @@ test('Авторизованные пользователь и админист�
   for (const is_staff of [false, true]) {
     await mount(undefined, { id: 5, full_name: 'Тестовый Пользователь', is_staff });
     assert(host.querySelector('h1').textContent === (is_staff ? 'Администрирование' : 'Мои файлы'));
-    assert(!host.querySelector('form') && calls.length === 0);
+    assert(!host.querySelector('form') && !calls.some(({ path }) => path === '/api/auth/register/'));
   }
 });
 

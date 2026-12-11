@@ -6,7 +6,7 @@ import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { createServer } from 'vite';
 import { createAppStore } from '../src/store/index.js';
-import { loadSession } from '../src/store/authSlice.js';
+import { loadSession, sessionAccepted } from '../src/store/authSlice.js';
 
 let server;
 let App;
@@ -18,9 +18,9 @@ after(async () => { await server?.close(); });
 
 function render(path, user = null, status = 'succeeded') {
   const store = createAppStore();
-  if (status === 'succeeded') store.dispatch(loadSession.fulfilled(user, 'test'));
+  if (status === 'succeeded') store.dispatch(sessionAccepted(user));
   if (status === 'loading') store.dispatch(loadSession.pending('test'));
-  if (status === 'failed') store.dispatch(loadSession.rejected(null, 'test', undefined, 'Нет связи'));
+  if (status === 'failed') { store.dispatch(loadSession.pending('test')); store.dispatch(loadSession.rejected(null, 'test', undefined, 'Нет связи')); }
   return renderToString(createElement(Provider, { store },
     createElement(MemoryRouter, { initialEntries: [path] }, createElement(App))));
 }
@@ -90,9 +90,19 @@ test('registration markup contains labelled fields, hints and a password input',
   assert.ok(html.includes('Перейти ко входу'));
 });
 
-test('login placeholder displays registration success without authorizing the guest', () => {
+test('login page displays registration success without authorizing the guest', () => {
   const html = render({ pathname: '/login', state: { registrationComplete: true } });
   assert.ok(html.includes('Аккаунт создан. Теперь можно войти.'));
   assert.ok(html.includes('href="/register"'));
   assert.ok(!html.includes('href="/files"'));
+});
+
+test('login has accessible fields and navigation changes with the session', () => {
+  const guest = render('/login');
+  assert.ok(guest.includes('for="login-username"') && guest.includes('for="login-password"'));
+  assert.ok(guest.includes('autoComplete="current-password"'));
+  assert.ok(guest.includes('>Войти</button>') && guest.includes('href="/register"'));
+  const authenticated = render('/files', user);
+  assert.ok(authenticated.includes('>Выйти</button>'));
+  assert.ok(!guest.includes('>Выйти</button>'));
 });
