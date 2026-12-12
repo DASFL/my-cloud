@@ -43,13 +43,13 @@ test('an unknown address displays the not-found page', () => {
 });
 
 test('guest routes never render private content', () => {
-  assert.ok(!render('/files').includes('<h1>Мои файлы</h1>'));
+  assert.ok(!render('/files').includes('>Мои файлы</h1>'));
   assert.ok(!render('/admin').includes('<h1>Администрирование</h1>'));
 });
 
 test('regular user can open files but cannot open administration', () => {
   const files = render('/files', user);
-  assert.ok(files.includes('<h1>Мои файлы</h1>'));
+  assert.ok(files.includes('>Мои файлы</h1>'));
   assert.ok(!files.includes('href="/login"'));
   assert.ok(!files.includes('href="/admin"'));
   assert.ok(render('/admin', user).includes('<h1>Доступ запрещён</h1>'));
@@ -60,7 +60,7 @@ test('admin sees both private sections and their navigation', () => {
   assert.ok(html.includes('<h1>Администрирование</h1>'));
   assert.ok(html.includes('href="/files"'));
   assert.ok(html.includes('href="/admin"'));
-  assert.ok(render('/files', admin).includes('<h1>Мои файлы</h1>'));
+  assert.ok(render('/files', admin).includes('>Мои файлы</h1>'));
 });
 
 test('loading does not flash a login page or render protected content', () => {
@@ -74,7 +74,7 @@ test('session errors offer a real retry and keep protected pages closed', () => 
   const html = render('/files', null, 'failed');
   assert.ok(html.includes('role="alert"'));
   assert.ok(html.includes('Повторить проверку'));
-  assert.ok(!html.includes('<h1>Мои файлы</h1>'));
+  assert.ok(!html.includes('>Мои файлы</h1>'));
 });
 
 test('registration markup contains labelled fields, hints and a password input', () => {

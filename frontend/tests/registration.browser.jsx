@@ -22,6 +22,7 @@ async function mount(reply = () => json({ id: 2 }, 201), user = null) {
   calls = [];
   window.fetch = async (path, options) => {
     calls.push({ path, options });
+    if (path === '/api/files/') return json([]);
     if (path === '/api/auth/me/') return json(user);
     if (path === '/api/auth/csrf/') return json({ csrf_token: 'browser-csrf-token' });
     return reply(path, options);
