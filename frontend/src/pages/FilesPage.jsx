@@ -4,10 +4,13 @@ import { apiRequest } from '../api/client.js';
 import { sessionAccepted } from '../store/authSlice.js';
 import { fileStatistics, formatFileDate, formatFileSize } from '../utils/files.js';
 import FileName from '../components/FileName.jsx';
+import UploadDialog from '../components/UploadDialog.jsx';
 
 function FileList() {
   const dispatch = useDispatch();
   const [attempt, setAttempt] = useState(0);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploaded, setUploaded] = useState(false);
   const [result, setResult] = useState({ status: 'loading', files: [], error: '' });
   useEffect(() => {
     const controller = new AbortController();
@@ -37,8 +40,17 @@ function FileList() {
   const stats = fileStatistics(files);
   return (
     <section className="panel files-panel" aria-labelledby="files-title" aria-busy={status === 'loading'}>
-      <h1 id="files-title">Мои файлы</h1>
+      <div className="files-heading">
+        <h1 id="files-title">Мои файлы</h1>
+        <button type="button" onClick={() => { setUploaded(false); setUploadOpen(true); }}>Загрузить файл</button>
+      </div>
       <p className="muted">Файлы вашего личного хранилища.</p>
+      {uploaded && <p className="notice" role="status">Файл загружен.</p>}
+      {uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)} onUploaded={() => {
+        setUploadOpen(false);
+        setUploaded(true);
+        setAttempt((value) => value + 1);
+      }} />}
       {status === 'loading' && <p className="notice" role="status">Загружаем список файлов…</p>}
       {status === 'failed' && <div className="notice notice-error" role="alert">
         <p>{error}</p>

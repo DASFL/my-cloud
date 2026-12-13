@@ -9,6 +9,7 @@ export default function SessionSync() {
   const { pathname } = useLocation();
   useEffect(() => {
     function refresh() {
+      if (document.querySelector('dialog[open]')) return;
       const auth = store.getState().auth;
       if (auth.isAuthenticated && auth.logoutStatus !== 'loading') dispatch(loadSession());
     }

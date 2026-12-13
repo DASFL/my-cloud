@@ -64,14 +64,14 @@ test('Список: метаданные, статистика, порядок A
   assert(summary()[0] === '2' && summary()[1] === '1,5 КиБ');
   assert(!host.querySelector('img, script') && host.textContent.includes('<script>private()</script>'));
   assert(!host.textContent.includes('secret-path') && !host.textContent.includes('secret-token'));
-  assert(!host.querySelector('a, button, input'));
+  assert(!host.querySelector('a, input') && host.querySelector('button').textContent === 'Загрузить файл');
 });
 
 test('Пустое хранилище: нулевая статистика и понятное сообщение', async () => {
   await mount(() => json([]));
   assert(summary()[0] === '0' && summary()[1] === '0 Б');
   assert(host.querySelector('[role="status"]').textContent.includes('пока нет файлов'));
-  assert(!host.querySelector('table, button'));
+  assert(!host.querySelector('table') && host.querySelector('button').textContent === 'Загрузить файл');
 });
 
 test('Пропуски метаданных и длинные имена не ломают список', async () => {
@@ -88,7 +88,7 @@ test('Ошибка API скрывает детали; повторный зап�
   await mount(() => ++attempts === 1 ? json({ detail: 'private server trace' }, 503) : json(files));
   assert(host.querySelector('[role="alert"]').textContent.includes('Не удалось загрузить'));
   assert(!host.textContent.includes('private server trace') && !host.querySelector('.files-summary'));
-  await act(async () => host.querySelector('button').click());
+  await act(async () => host.querySelector('[role="alert"] button').click());
   assert(rows().length === 2 && calls.length === 2);
 });
 
