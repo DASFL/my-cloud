@@ -4,10 +4,10 @@ import { apiRequest } from '../api/client.js';
 import { sessionAccepted } from '../store/authSlice.js';
 import { formatFileSize } from '../utils/files.js';
 import { uploadError, uploadLimit, validateUpload } from '../validation/upload.js';
+import ModalDialog from './ModalDialog.jsx';
 
 export default function UploadDialog({ onClose, onUploaded }) {
   const dispatch = useDispatch();
-  const dialog = useRef(null);
   const input = useRef(null);
   const busy = useRef(false);
   const request = useRef(null);
@@ -15,22 +15,7 @@ export default function UploadDialog({ onClose, onUploaded }) {
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    const element = dialog.current;
-    const previous = document.activeElement;
-    element.showModal();
-    input.current.focus();
-    function beforeUnload(event) {
-      if (busy.current) { event.preventDefault(); event.returnValue = ''; }
-    }
-    window.addEventListener('beforeunload', beforeUnload);
-    return () => {
-      request.current?.abort();
-      element.close();
-      previous?.focus();
-      window.removeEventListener('beforeunload', beforeUnload);
-    };
-  }, []);
+  useEffect(() => () => request.current?.abort(), []);
 
   async function submit(event) {
     event.preventDefault();
@@ -60,11 +45,7 @@ export default function UploadDialog({ onClose, onUploaded }) {
     }
   }
 
-  return <dialog ref={dialog} className="upload-dialog" aria-labelledby="upload-title" onCancel={(event) => {
-    event.preventDefault();
-    if (!busy.current) onClose();
-  }}>
-    <h2 id="upload-title">Загрузить файл</h2>
+  return <ModalDialog title="Загрузить файл" busy={pending} onClose={onClose}>
     <p className="muted">Один файл любого типа, до {formatFileSize(uploadLimit)}.</p>
     <form onSubmit={submit} noValidate aria-busy={pending}>
       {error && <p className="notice notice-error" role="alert">{error}</p>}
@@ -89,5 +70,5 @@ export default function UploadDialog({ onClose, onUploaded }) {
         <button type="submit" disabled={pending}>{pending ? 'Загрузка…' : 'Загрузить'}</button>
       </div>
     </form>
-  </dialog>;
+  </ModalDialog>;
 }

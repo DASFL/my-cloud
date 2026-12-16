@@ -58,13 +58,13 @@ test('Список: метаданные, статистика, порядок A
   await mount();
   assert(calls.length === 1 && calls[0].options.method === 'GET' && calls[0].options.credentials === 'same-origin');
   assert(rows().length === 2 && rows()[0].textContent.includes(files[0].original_name));
-  assert(host.querySelectorAll('thead th').length === 5);
+  assert(host.querySelectorAll('thead th').length === 6);
   assert(host.textContent.includes('Итоги месяца') && host.textContent.includes('Ещё не скачивали'));
   assert(host.textContent.includes('12.12.') && host.querySelector('[data-label="Последнее скачивание"]'));
   assert(summary()[0] === '2' && summary()[1] === '1,5 КиБ');
   assert(!host.querySelector('img, script') && host.textContent.includes('<script>private()</script>'));
   assert(!host.textContent.includes('secret-path') && !host.textContent.includes('secret-token'));
-  assert(!host.querySelector('a, input') && host.querySelector('button').textContent === 'Загрузить файл');
+  assert(!host.querySelector('a, input') && host.querySelector('.files-heading button').textContent === 'Загрузить файл');
 });
 
 test('Пустое хранилище: нулевая статистика и понятное сообщение', async () => {

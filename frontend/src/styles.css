@@ -93,6 +93,19 @@ button:disabled { cursor: wait; opacity: 0.7; }
 .file-icon-image { color: #357b64; }
 .file-icon-text { color: #4567aa; }
 .file-comment { white-space: pre-wrap; }
+.files-table .actions-heading { width: 60px; }
+.file-actions { position: relative; }
+.file-actions summary { display: flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; border-radius: 7px; background: #edf1f8; color: #344fbc; cursor: pointer; font-size: 1.4rem; list-style: none; }
+.file-actions summary::-webkit-details-marker { display: none; }
+.file-actions summary:focus-visible { outline: 3px solid #8198ef; outline-offset: 3px; }
+.file-actions-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; width: 210px; padding: 6px; background: #fff; border: 1px solid #dfe5ef; border-radius: 10px; box-shadow: 0 6px 20px #25304426; }
+.file-actions.opens-up .file-actions-list { top: auto; bottom: calc(100% + 6px); }
+.file-actions-list button { display: block; width: 100%; min-height: 44px; text-align: left; color: #253044; background: transparent; padding: 8px 12px; font-size: 0.9rem; }
+.file-actions-list button:hover { background: #edf1f8; }
+.file-actions-list .danger-text { color: #a12630; }
+.danger-button { background: #a12630; }
+.danger-button:hover { background: #7b2028; }
+.delete-confirmation { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .files-summary > div { flex: 1 1 120px; min-width: 0; }
   .files-table, .files-table tbody { display: block; }
@@ -100,4 +113,6 @@ button:disabled { cursor: wait; opacity: 0.7; }
   .files-table tr { display: block; padding: 16px; border: 1px solid #dfe5ef; border-radius: 10px; margin-top: 16px; }
   .files-table th, .files-table td { display: block; padding: 8px 0; border: 0; }
   .files-table [data-label]::before { content: attr(data-label); display: block; color: #526078; font-size: 0.8rem; font-weight: 400; margin-bottom: 4px; }
+  .files-table .actions-cell { padding-top: 12px; }
+  .file-actions summary { width: 44px; min-height: 44px; margin-left: auto; }
 }

@@ -9,7 +9,7 @@ export default function SessionSync() {
   const { pathname } = useLocation();
   useEffect(() => {
     function refresh() {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open], [data-file-operation="pending"]')) return;
       const auth = store.getState().auth;
       if (auth.isAuthenticated && auth.logoutStatus !== 'loading') dispatch(loadSession());
     }

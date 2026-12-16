@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest(path, options = {}) {
-  const { expectedStatus, ...requestOptions } = options;
+  const { expectedStatus, responseType = 'json', ...requestOptions } = options;
   if (!path.startsWith('/api/')) {
     throw new Error('Используйте относительный адрес /api/.');
   }
@@ -33,6 +33,13 @@ export async function apiRequest(path, options = {}) {
     response = await fetch(path, { ...requestOptions, method, headers, body, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, null, 'Нет связи с сервером. Попробуйте ещё раз.');
+  }
+  if (responseType === 'blob' && response.ok) {
+    if ((expectedStatus !== undefined && response.status !== expectedStatus)
+      || !response.headers.get('Content-Disposition')?.toLowerCase().startsWith('attachment')) {
+      throw new ApiError(response.status, null, 'Сервер не вернул файл для скачивания.');
+    }
+    return { blob: await response.blob(), disposition: response.headers.get('Content-Disposition') };
   }
   let data = null;
   if (response.status !== 204 && method !== 'HEAD') {

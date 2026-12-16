@@ -1,16 +1,87 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest } from '../api/client.js';
 import { sessionAccepted } from '../store/authSlice.js';
 import { fileStatistics, formatFileDate, formatFileSize } from '../utils/files.js';
 import FileName from '../components/FileName.jsx';
 import UploadDialog from '../components/UploadDialog.jsx';
+import FileActions from '../components/FileActions.jsx';
+import FileActionDialog from '../components/FileActionDialog.jsx';
+import { downloadName, fileActionError, publicFileURL, saveDownload } from '../utils/fileActions.js';
 
 function FileList() {
   const dispatch = useDispatch();
   const [attempt, setAttempt] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploaded, setUploaded] = useState(false);
+  const [action, setAction] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [link, setLink] = useState('');
+  const busy = useRef(false);
+  const operation = useRef(null);
+  const focusAfterReload = useRef(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  function chooseAction(type, file) {
+    if (busy.current) return;
+    setUploaded(false); setNotice(''); setActionError(''); setFieldErrors({}); setLink('');
+    if (type !== 'download') setAction({ type, file });
+    if (type === 'download' || type === 'share') perform(type, file);
+  }
+  async function perform(type, file, changes) {
+    if (busy.current) return;
+    if (type === 'edit' && !Object.keys(changes).length) { setAction(null); return; }
+    busy.current = true; setPending(true); setActionError(''); setFieldErrors({});
+    const controller = new AbortController();
+    operation.current = controller;
+    const path = `/api/files/${encodeURIComponent(file.id)}/`;
+    try {
+      if (type === 'download') {
+        const result = await apiRequest(path + 'download/', { responseType: 'blob', expectedStatus: 200, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        saveDownload(result.blob, downloadName(result.disposition, file.original_name));
+        setNotice('Скачивание началось.');
+      } else if (type === 'share') {
+        const data = await apiRequest(path + 'share/', { method: 'POST', expectedStatus: 200, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const url = publicFileURL(data);
+        try { await navigator.clipboard.writeText(url); }
+        catch {
+          if (!controller.signal.aborted) setLink(url);
+          return;
+        }
+        if (controller.signal.aborted) return;
+        setNotice('Ссылка скопирована.');
+      } else {
+        await apiRequest(path, {
+          method: type === 'edit' ? 'PATCH' : 'DELETE', body: changes,
+          expectedStatus: type === 'edit' ? 200 : 204, signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setNotice(type === 'edit' ? 'Изменения сохранены.' : 'Файл удалён.');
+      }
+      focusAfterReload.current = file.id;
+      setAction(null);
+      setAttempt((value) => value + 1);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error.status === 401 || (error.status === 403 && error.data?.detail !== 'Проверка CSRF не пройдена.')) {
+        dispatch(sessionAccepted(null)); return;
+      }
+      if (type === 'edit' && error.status === 400) {
+        const fields = {};
+        if (error.data?.original_name) fields.original_name = 'Проверьте название: до 255 символов, без разделителей путей и управляющих символов.';
+        if (error.data?.comment) fields.comment = 'Сервер отклонил комментарий. Проверьте текст.';
+        setFieldErrors(fields);
+        if (Object.keys(fields).length) return;
+      }
+      setActionError(fileActionError(error, type));
+    } finally {
+      if (!controller.signal.aborted) { busy.current = false; setPending(false); }
+    }
+  }
   const [result, setResult] = useState({ status: 'loading', files: [], error: '' });
   useEffect(() => {
     const controller = new AbortController();
@@ -37,15 +108,35 @@ function FileList() {
   }, [attempt, dispatch]);
 
   const { status, files, error } = result;
+  useEffect(() => {
+    const id = focusAfterReload.current;
+    if (!id || status === 'loading') return;
+    focusAfterReload.current = null;
+    if (document.activeElement !== document.body) return;
+    const trigger = document.querySelector(`[data-file-id="${CSS.escape(id)}"] summary`);
+    (trigger ?? document.querySelector('.files-heading button'))?.focus();
+  }, [result]);
+
   const stats = fileStatistics(files);
   return (
-    <section className="panel files-panel" aria-labelledby="files-title" aria-busy={status === 'loading'}>
+    <section className="panel files-panel" aria-labelledby="files-title" aria-busy={status === 'loading'} data-file-operation={pending ? 'pending' : undefined}>
       <div className="files-heading">
         <h1 id="files-title">Мои файлы</h1>
-        <button type="button" onClick={() => { setUploaded(false); setUploadOpen(true); }}>Загрузить файл</button>
+        <button type="button" disabled={pending} onClick={() => {
+          setUploaded(false);
+          setNotice('');
+          setActionError('');
+          setUploadOpen(true);
+        }}>Загрузить файл</button>
       </div>
       <p className="muted">Файлы вашего личного хранилища.</p>
       {uploaded && <p className="notice" role="status">Файл загружен.</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {pending && !action && <p className="notice" role="status">Готовим скачивание…</p>}
+      {actionError && !action && <p className="notice notice-error" role="alert">{actionError}</p>}
+      {action && <FileActionDialog action={action} pending={pending} error={actionError} fieldErrors={fieldErrors} link={link}
+        onClose={() => { if (!busy.current) { setAction(null); setActionError(''); setLink(''); } }}
+        onSubmit={(changes) => perform(action.type, action.file, changes)} />}
       {uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)} onUploaded={() => {
         setUploadOpen(false);
         setUploaded(true);
@@ -70,13 +161,15 @@ function FileList() {
             <th scope="col" role="columnheader">Название</th><th scope="col" role="columnheader">Комментарий</th>
             <th scope="col" role="columnheader">Размер</th><th scope="col" role="columnheader">Загружен</th>
             <th scope="col" role="columnheader">Последнее скачивание</th>
+            <th scope="col" role="columnheader" className="actions-heading"><span className="visually-hidden">Действия</span></th>
           </tr></thead>
-          <tbody role="rowgroup">{files.map((file) => <tr key={file.id} role="row">
+          <tbody role="rowgroup">{files.map((file) => <tr key={file.id} data-file-id={file.id} role="row">
             <th scope="row" role="rowheader" className="file-name" data-label="Название"><FileName value={file.original_name} /></th>
             <td role="cell" className="file-comment" data-label="Комментарий">{typeof file.comment === 'string' && file.comment.trim() ? file.comment : <span className="muted">Без комментария</span>}</td>
             <td role="cell" data-label="Размер">{formatFileSize(file.size_bytes)}</td>
             <td role="cell" data-label="Загружен">{formatFileDate(file.created_at)}</td>
             <td role="cell" data-label="Последнее скачивание">{file.last_downloaded_at == null ? 'Ещё не скачивали' : formatFileDate(file.last_downloaded_at)}</td>
+            <td role="cell" className="actions-cell"><FileActions file={file} disabled={pending} onAction={chooseAction} /></td>
           </tr>)}</tbody>
         </table>}
       </>}
