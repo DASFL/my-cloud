@@ -4,7 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import SessionNotice from './components/SessionNotice.jsx';
 import HomePage from './pages/HomePage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
-import PlaceholderPage from './pages/PlaceholderPage.jsx';
+import AdminPage from './pages/AdminPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import SessionSync from './components/SessionSync.jsx';
@@ -23,7 +23,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/files" element={<ProtectedRoute><FilesPage /></ProtectedRoute>} />
-          <Route path="/admin" element={<ProtectedRoute adminOnly><PlaceholderPage title="Администрирование" description="Управление пользователями и их хранилищами." /></ProtectedRoute>} />
+          <Route path="/admin" element={<ProtectedRoute adminOnly><AdminPage /></ProtectedRoute>} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

@@ -34,7 +34,7 @@ async function mount({ authenticated = null, path = '/login', reply, bootstrap =
     }
     if (url.endsWith('/csrf/')) return json({ csrf_token: `csrf-${calls.length}` });
     if (url.endsWith('/me/')) return currentUser ? json(currentUser) : json({ detail: 'Нет сессии' }, 403);
-    if (url === '/api/files/') return json([]);
+    if (url === '/api/files/' || url === '/api/admin/users/') return json([]);
     if (url.endsWith('/login/')) {
       const body = JSON.parse(options.body);
       if (body.password !== password || !['Alice7', 'Admin7'].includes(body.username)) return json({ detail: 'Неверный логин или пароль.' }, 403);

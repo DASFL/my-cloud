@@ -116,3 +116,31 @@ button:disabled { cursor: wait; opacity: 0.7; }
   .files-table .actions-cell { padding-top: 12px; }
   .file-actions summary { width: 44px; min-height: 44px; margin-left: auto; }
 }
+
+.users-table thead th:nth-child(1) { width: 18%; }
+.users-table thead th:nth-child(2) { width: 21%; }
+.users-table thead th:nth-child(3) { width: 16%; }
+.users-table thead th:nth-child(4) { width: 8%; }
+.users-table thead th:last-child { width: 244px; }
+.users-table tbody th, .users-table td { vertical-align: middle; }
+.user-full-name { display: block; font-weight: 400; }
+.current-user, .admin-role { color: #344fbc; font-weight: 600; }
+.user-identity { overflow-wrap: anywhere; }
+.user-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.user-actions button { padding: 7px 10px; background: #edf1f8; color: #344fbc; font-weight: 500; }
+.user-actions button:hover { background: #dce3ef; }
+.user-actions .remove-user { color: #a12630; background: transparent; }
+.user-actions .remove-user:hover { background: #fff1f0; }
+@media (min-width: 761px) and (max-width: 1040px) {
+  .users-table thead th:last-child { width: 155px; }
+  .users-table thead th:nth-child(3) { width: 19%; }
+  .users-table th, .users-table td { padding-inline: 6px; }
+}
+@media (max-width: 760px) {
+  .users-table tbody th { font-size: 1rem; padding-top: 0; }
+  .users-table td[data-label] { display: flex; justify-content: space-between; gap: 12px; text-align: right; }
+  .users-table td[data-label]::before { flex: none; margin: 0; }
+  .users-table td:last-child { border-top: 1px solid #e5eaf3; margin-top: 8px; padding: 12px 0 0; }
+  .user-actions { gap: 12px; }
+  .user-actions button { min-height: 44px; }
+}

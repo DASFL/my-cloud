@@ -9,7 +9,8 @@ export default function SessionSync() {
   const { pathname } = useLocation();
   useEffect(() => {
     function refresh() {
-      if (document.querySelector('dialog[open], [data-file-operation="pending"]')) return;
+      if (document.querySelector('[data-file-operation="pending"], dialog[open] [aria-busy="true"]')) return;
+      if (pathname !== '/admin' && document.querySelector('dialog[open]')) return;
       const auth = store.getState().auth;
       if (auth.isAuthenticated && auth.logoutStatus !== 'loading') dispatch(loadSession());
     }
