@@ -132,6 +132,18 @@ test('Сетевой сбой, 500 и неожиданный 200 не подтв
   }
 });
 
+test('Отказ CSRF от DRF оставляет сессию и выбранный файл для повтора', async () => {
+  let attempts = 0;
+  await mount(() => ++attempts === 1
+    ? json({ detail: 'CSRF Failed: CSRF cookie not set.' }, 403)
+    : json({ id: 'new' }, 201));
+  await open(); await select(); await submit();
+  assert(store.getState().auth.isAuthenticated && host.querySelector('dialog [role="alert"]').textContent.includes('защиту'));
+  assert(host.querySelector('[type="file"]').files.length === 1);
+  await submit();
+  assert(!host.querySelector('dialog') && posts().length === 2);
+});
+
 test('Истёкшая сессия закрывает окно и возвращает к входу, гость не видит загрузку', async () => {
   await mount(() => json({ detail: 'Нет сессии' }, 403)); await open(); await select(); await submit();
   assert(host.querySelector('h1').textContent === 'Вход' && !host.querySelector('dialog'));

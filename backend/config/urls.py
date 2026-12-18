@@ -7,6 +7,9 @@ from files.views import FileDetailView, FileDownloadView, FileListView, FileShar
 
 from .views import health
 
+handler404 = "config.views.not_found"
+handler500 = "config.views.server_error"
+
 urlpatterns = [
     path("api/health/", health, name="health"),
     path("api/auth/csrf/", CsrfCookieView.as_view(), name="csrf"),

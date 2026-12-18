@@ -54,6 +54,10 @@ export async function apiRequest(path, options = {}) {
     }
   }
   if (!response.ok) {
+    // SessionAuthentication в DRF возвращает отказ CSRF отдельно от Django CSRF_FAILURE_VIEW.
+    if (response.status === 403 && typeof data?.detail === 'string' && data.detail.startsWith('CSRF Failed:')) {
+      data = { detail: 'Проверка CSRF не пройдена.' };
+    }
     const message = typeof data?.detail === 'string'
       ? data.detail : `Запрос не выполнен (HTTP ${response.status}).`;
     throw new ApiError(response.status, data, message);

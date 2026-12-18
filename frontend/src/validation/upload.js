@@ -10,6 +10,7 @@ export function validateUpload(file) {
 }
 
 export function uploadError(error) {
+  if (error.status === 403) return 'Не удалось проверить защиту запроса. Повторите загрузку.';
   if (error.status === 413) return 'Файл слишком большой. Проверьте допустимый размер загрузки.';
   if (error.status === 400) {
     const size = error.data?.file?.find?.((text) => /^Размер файла превышает \d+ байт\.$/.test(text));

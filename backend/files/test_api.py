@@ -596,6 +596,16 @@ class FileAPITests(APITestCase):
         self.assertEqual(missing.status_code, 404)
         self.assertTrue(missing.json()["detail"])
         self.assertEqual(invalid.status_code, 404)
+        self.assertTrue(invalid.json()["detail"])
+
+    def test_database_failure_returns_safe_json(self):
+        self.client.raise_request_exception = False
+        with patch.object(StoredFile.objects, "filter", side_effect=DatabaseError("internal details")):
+            response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 500)
+        self.assertTrue(response.json()["detail"])
+        self.assertNotIn(b"internal details", response.content)
 
     def test_missing_physical_file_preserves_download_timestamp_and_hides_paths(self):
         stored = self.edit_target()
