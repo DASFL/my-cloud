@@ -100,6 +100,7 @@ button:disabled { cursor: wait; opacity: 0.7; }
 .file-actions summary:focus-visible { outline: 3px solid #8198ef; outline-offset: 3px; }
 .file-actions-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; width: 210px; padding: 6px; background: #fff; border: 1px solid #dfe5ef; border-radius: 10px; box-shadow: 0 6px 20px #25304426; }
 .file-actions.opens-up .file-actions-list { top: auto; bottom: calc(100% + 6px); }
+.menu-owner { padding: 6px 12px 10px; border-bottom: 1px solid #e5eaf3; color: #526078; font-size: 0.85rem; }
 .file-actions-list button { display: block; width: 100%; min-height: 44px; text-align: left; color: #253044; background: transparent; padding: 8px 12px; font-size: 0.9rem; }
 .file-actions-list button:hover { background: #edf1f8; }
 .file-actions-list .danger-text { color: #a12630; }
@@ -123,6 +124,8 @@ button:disabled { cursor: wait; opacity: 0.7; }
 .users-table thead th:nth-child(4) { width: 8%; }
 .users-table thead th:last-child { width: 244px; }
 .users-table tbody th, .users-table td { vertical-align: middle; }
+.view-files { display: inline-block; margin-top: 4px; font-size: 0.875rem; font-weight: 500; }
+.storage-owner { overflow-wrap: anywhere; color: #344fbc; }
 .user-full-name { display: block; font-weight: 400; }
 .current-user, .admin-role { color: #344fbc; font-weight: 600; }
 .user-identity { overflow-wrap: anywhere; }
@@ -141,6 +144,7 @@ button:disabled { cursor: wait; opacity: 0.7; }
   .users-table td[data-label] { display: flex; justify-content: space-between; gap: 12px; text-align: right; }
   .users-table td[data-label]::before { flex: none; margin: 0; }
   .users-table td:last-child { border-top: 1px solid #e5eaf3; margin-top: 8px; padding: 12px 0 0; }
+  .view-files { padding-block: 10px; }
   .user-actions { gap: 12px; }
   .user-actions button { min-height: 44px; }
 }

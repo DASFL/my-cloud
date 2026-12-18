@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useDispatch } from 'react-redux';
 import { apiRequest } from '../api/client.js';
-import { sessionAccepted } from '../store/authSlice.js';
 import { formatFileSize } from '../utils/files.js';
 import { uploadError, uploadLimit, validateUpload } from '../validation/upload.js';
 import ModalDialog from './ModalDialog.jsx';
 
-export default function UploadDialog({ onClose, onUploaded }) {
-  const dispatch = useDispatch();
+export default function UploadDialog({ filesPath, owner, onClose, onUploaded, onAccessDenied, onMissing }) {
   const input = useRef(null);
   const busy = useRef(false);
   const request = useRef(null);
@@ -31,14 +28,15 @@ export default function UploadDialog({ onClose, onUploaded }) {
     data.append('file', file);
     data.append('comment', comment);
     try {
-      await apiRequest('/api/files/', { method: 'POST', body: data, expectedStatus: 201, signal: controller.signal });
+      await apiRequest(filesPath, { method: 'POST', body: data, expectedStatus: 201, signal: controller.signal });
       if (!controller.signal.aborted) onUploaded();
     } catch (failure) {
       if (controller.signal.aborted) return;
       if (failure.status === 401 || (failure.status === 403 && failure.data?.detail !== 'Проверка CSRF не пройдена.')) {
-        dispatch(sessionAccepted(null));
+        onAccessDenied();
         return;
       }
+      if (owner && failure.status === 404) { onMissing(); return; }
       setError(uploadError(failure));
     } finally {
       if (!controller.signal.aborted) { busy.current = false; setPending(false); }
@@ -46,6 +44,7 @@ export default function UploadDialog({ onClose, onUploaded }) {
   }
 
   return <ModalDialog title="Загрузить файл" busy={pending} onClose={onClose}>
+    {owner && <p>Хранилище пользователя <strong className="storage-owner">{owner.username}</strong></p>}
     <p className="muted">Один файл любого типа, до {formatFileSize(uploadLimit)}.</p>
     <form onSubmit={submit} noValidate aria-busy={pending}>
       {error && <p className="notice notice-error" role="alert">{error}</p>}

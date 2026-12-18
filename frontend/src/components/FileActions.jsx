@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-export default function FileActions({ file, disabled, onAction }) {
+export default function FileActions({ owner, file, disabled, onAction }) {
   const details = useRef(null);
   useEffect(() => {
     function outside(event) {
@@ -33,6 +33,7 @@ export default function FileActions({ file, disabled, onAction }) {
   }}>
     <summary aria-label={`Действия с файлом ${file.original_name || 'Без названия'}`}>⋯</summary>
     <div className="file-actions-list" role="group" aria-label="Действия с файлом">
+      {owner && <div className="menu-owner">Хранилище <strong className="storage-owner">{owner.username}</strong></div>}
       <button type="button" disabled={disabled} onClick={() => choose('download')}>Скачать</button>
       <button type="button" disabled={disabled} onClick={() => choose('edit')}>Редактировать</button>
       <button type="button" disabled={disabled} onClick={() => choose('share')}>Скопировать ссылку</button>

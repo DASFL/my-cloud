@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { Link } from 'react-router';
 import { apiRequest } from '../api/client.js';
 import { sessionAccepted } from '../store/authSlice.js';
 import { fileStatistics, formatFileDate, formatFileSize } from '../utils/files.js';
@@ -9,8 +10,8 @@ import FileActions from '../components/FileActions.jsx';
 import FileActionDialog from '../components/FileActionDialog.jsx';
 import { downloadName, fileActionError, publicFileURL, saveDownload } from '../utils/fileActions.js';
 
-function FileList() {
-  const dispatch = useDispatch();
+function FileList({ owner, onAccessDenied }) {
+  const filesPath = owner ? `/api/admin/users/${owner.id}/files/` : '/api/files/';
   const [attempt, setAttempt] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploaded, setUploaded] = useState(false);
@@ -36,7 +37,7 @@ function FileList() {
     busy.current = true; setPending(true); setActionError(''); setFieldErrors({});
     const controller = new AbortController();
     operation.current = controller;
-    const path = `/api/files/${encodeURIComponent(file.id)}/`;
+    const path = `${filesPath}${encodeURIComponent(file.id)}/`;
     try {
       if (type === 'download') {
         const result = await apiRequest(path + 'download/', { responseType: 'blob', expectedStatus: 200, signal: controller.signal });
@@ -68,7 +69,14 @@ function FileList() {
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error.status === 401 || (error.status === 403 && error.data?.detail !== 'Проверка CSRF не пройдена.')) {
-        dispatch(sessionAccepted(null)); return;
+        onAccessDenied(); return;
+      }
+      if (owner && error.status === 404) {
+        // Удалить могли как файл, так и владельца. Проверяем само хранилище.
+        setAction(null);
+        setActionError(fileActionError(error, type));
+        setAttempt(value => value + 1);
+        return;
       }
       if (type === 'edit' && error.status === 400) {
         const fields = {};
@@ -83,12 +91,19 @@ function FileList() {
     }
   }
   const [result, setResult] = useState({ status: 'loading', files: [], error: '' });
+  function missingOwner() {
+    setUploadOpen(false);
+    setActionError('');
+    setNotice('');
+    setUploaded(false);
+    setResult({ status: 'failed', files: [], error: 'Пользователь не найден. Возможно, аккаунт удалён.' });
+  }
   useEffect(() => {
     const controller = new AbortController();
     setResult({ status: 'loading', files: [], error: '' });
     async function load() {
       try {
-        const files = await apiRequest('/api/files/', { expectedStatus: 200, signal: controller.signal });
+        const files = await apiRequest(filesPath, { expectedStatus: 200, signal: controller.signal });
         if (controller.signal.aborted) return;
         if (!Array.isArray(files) || files.some((file) => !file || typeof file.id !== 'string')) {
           throw new Error('Некорректный список файлов.');
@@ -97,15 +112,21 @@ function FileList() {
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error.status === 401 || error.status === 403) {
-          dispatch(sessionAccepted(null));
+          onAccessDenied();
+          return;
+        }
+        if (owner && error.status === 404) {
+          missingOwner();
           return;
         }
         setResult({ status: 'failed', files: [], error: 'Не удалось загрузить список файлов. Проверьте соединение и повторите запрос.' });
       }
     }
-    load();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) load();
+    });
     return () => controller.abort();
-  }, [attempt, dispatch]);
+  }, [attempt, filesPath]);
 
   const { status, files, error } = result;
   useEffect(() => {
@@ -120,24 +141,26 @@ function FileList() {
   const stats = fileStatistics(files);
   return (
     <section className="panel files-panel" aria-labelledby="files-title" aria-busy={status === 'loading'} data-file-operation={pending ? 'pending' : undefined}>
+      {owner && <p><Link to="/admin">← К списку пользователей</Link></p>}
       <div className="files-heading">
-        <h1 id="files-title">Мои файлы</h1>
-        <button type="button" disabled={pending} onClick={() => {
+        <h1 id="files-title">{owner ? <>Файлы пользователя <span className="storage-owner">{owner.username}</span></> : 'Мои файлы'}</h1>
+        <button type="button" disabled={pending || (owner && status !== 'succeeded')} onClick={() => {
           setUploaded(false);
           setNotice('');
           setActionError('');
           setUploadOpen(true);
         }}>Загрузить файл</button>
       </div>
-      <p className="muted">Файлы вашего личного хранилища.</p>
+      {!owner && <p className="muted">Файлы вашего личного хранилища.</p>}
       {uploaded && <p className="notice" role="status">Файл загружен.</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {pending && !action && <p className="notice" role="status">Готовим скачивание…</p>}
       {actionError && !action && <p className="notice notice-error" role="alert">{actionError}</p>}
-      {action && <FileActionDialog action={action} pending={pending} error={actionError} fieldErrors={fieldErrors} link={link}
+      {action && <FileActionDialog owner={owner} action={action} pending={pending} error={actionError} fieldErrors={fieldErrors} link={link}
         onClose={() => { if (!busy.current) { setAction(null); setActionError(''); setLink(''); } }}
         onSubmit={(changes) => perform(action.type, action.file, changes)} />}
-      {uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)} onUploaded={() => {
+      {uploadOpen && <UploadDialog filesPath={filesPath} owner={owner} onAccessDenied={onAccessDenied}
+        onMissing={missingOwner} onClose={() => setUploadOpen(false)} onUploaded={() => {
         setUploadOpen(false);
         setUploaded(true);
         setAttempt((value) => value + 1);
@@ -154,9 +177,9 @@ function FileList() {
         </dl>
         {files.length === 0 ? <div className="files-empty" role="status">
           <h2>В хранилище пока нет файлов</h2>
-          <p className="muted">Здесь будут отображаться ваши файлы и сведения о них.</p>
+          {!owner && <p className="muted">Здесь будут отображаться ваши файлы и сведения о них.</p>}
         </div> : <table className="files-table" role="table">
-          <caption className="visually-hidden">Файлы личного хранилища</caption>
+          <caption className="visually-hidden">{owner ? `Файлы пользователя ${owner.username}` : 'Файлы личного хранилища'}</caption>
           <thead role="rowgroup"><tr role="row">
             <th scope="col" role="columnheader">Название</th><th scope="col" role="columnheader">Комментарий</th>
             <th scope="col" role="columnheader">Размер</th><th scope="col" role="columnheader">Загружен</th>
@@ -169,7 +192,7 @@ function FileList() {
             <td role="cell" data-label="Размер">{formatFileSize(file.size_bytes)}</td>
             <td role="cell" data-label="Загружен">{formatFileDate(file.created_at)}</td>
             <td role="cell" data-label="Последнее скачивание">{file.last_downloaded_at == null ? 'Ещё не скачивали' : formatFileDate(file.last_downloaded_at)}</td>
-            <td role="cell" className="actions-cell"><FileActions file={file} disabled={pending} onAction={chooseAction} /></td>
+            <td role="cell" className="actions-cell"><FileActions owner={owner} file={file} disabled={pending} onAction={chooseAction} /></td>
           </tr>)}</tbody>
         </table>}
       </>}
@@ -177,7 +200,9 @@ function FileList() {
   );
 }
 
-export default function FilesPage() {
+export default function FilesPage({ owner, onAccessDenied }) {
+  const dispatch = useDispatch();
   const userId = useSelector((state) => state.auth.user?.id);
-  return <FileList key={userId} />;
+  return <FileList key={`${userId}:${owner?.id ?? 'self'}`} owner={owner}
+    onAccessDenied={onAccessDenied ?? (() => dispatch(sessionAccepted(null)))} />;
 }

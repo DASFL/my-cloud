@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { apiRequest } from '../api/client.js';
+import FilesPage from './FilesPage.jsx';
 import UserActionDialog from '../components/UserActionDialog.jsx';
 import { sessionAccepted } from '../store/authSlice.js';
 import { formatFileSize, validSize } from '../utils/files.js';
@@ -28,7 +29,7 @@ function actionError(error, deleting) {
     : 'Не удалось подтвердить изменение прав. Обновите страницу, чтобы проверить роль.';
 }
 
-function UserList({ currentUser }) {
+function UserList({ currentUser, userId }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [users, setUsers] = useState(null);
@@ -52,7 +53,7 @@ function UserList({ currentUser }) {
       const user = await apiRequest('/api/auth/me/', { expectedStatus: 200, signal });
       if (signal.aborted) return;
       dispatch(sessionAccepted(user));
-      setLoadError('Нет доступа к списку пользователей.');
+      setLoadError(userId ? 'Нет доступа к хранилищу.' : 'Нет доступа к списку пользователей.');
     } catch (failure) {
       if (signal.aborted) return;
       if (failure.status === 401 || failure.status === 403) dispatch(sessionAccepted(null));
@@ -140,14 +141,24 @@ function UserList({ currentUser }) {
     if (notice && document.activeElement === document.body) message.current?.focus();
   }, [notice]);
 
+  if (userId && users) {
+    const owner = users.find(user => String(user.id) === userId);
+    if (owner) return <FilesPage owner={owner} onAccessDenied={() => {
+      operation.current = new AbortController();
+      checkAccess(operation.current.signal);
+    }} />;
+  }
+
   return (
     <section className="panel files-panel admin-panel" aria-busy={!users && !loadError}>
+      {userId && <p><Link to="/admin">← К списку пользователей</Link></p>}
       <h1>Администрирование</h1>
       {notice && <p ref={message} tabIndex={-1} className="notice" role="status">{notice}</p>}
       {loadError ? <div className="notice notice-error" role="alert">
         <p>{loadError}</p>
         <button type="button" onClick={() => { setLoadError(''); setRetry(value => value + 1); }}>Повторить запрос</button>
-      </div> : !users ? <p role="status">Загружаем список пользователей…</p> : <>
+      </div> : !users ? <p role="status">Загружаем список пользователей…</p> :
+        userId ? <p className="notice notice-error" role="alert">Пользователь не найден. Возможно, аккаунт удалён.</p> : <>
         <dl className="files-summary" aria-label="Статистика">
           <div><dt>Пользователей</dt><dd>{users.length}</dd></div>
           <div><dt>Всего файлов</dt><dd>{users.reduce((sum, user) => sum + user.files_count, 0)}</dd></div>
@@ -169,6 +180,8 @@ function UserList({ currentUser }) {
                 <th scope="row">
                   {user.username}{self && <span className="current-user"> (вы)</span>}
                   <span className="user-full-name muted">{user.full_name}</span>
+                  <Link className="view-files" to={`/admin/users/${user.id}/files`}
+                    aria-label={`Просмотреть файлы — ${user.username}`}>Просмотреть файлы</Link>
                 </th>
                 <td data-label="Email">{user.email}</td>
                 <td data-label="Роль"><span className={user.is_staff ? 'admin-role' : undefined}>
@@ -195,5 +208,6 @@ function UserList({ currentUser }) {
 
 export default function AdminPage() {
   const user = useSelector(state => state.auth.user);
-  return <UserList key={user.id} currentUser={user} />;
+  const { userId } = useParams();
+  return <UserList key={`${user.id}:${userId ?? ''}`} currentUser={user} userId={userId} />;
 }

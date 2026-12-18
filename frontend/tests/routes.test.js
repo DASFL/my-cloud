@@ -63,6 +63,14 @@ test('admin sees both private sections and their navigation', () => {
   assert.ok(render('/files', admin).includes('>Мои файлы</h1>'));
 });
 
+test('selected storage is protected before any files or controls render', () => {
+  const path = '/admin/users/7/files';
+  assert.ok(!render(path).includes('Загружаем список пользователей'));
+  assert.ok(render(path, user).includes('Доступ запрещён'));
+  assert.ok(render(path, admin).includes('Загружаем список пользователей'));
+  assert.ok(!render(path, admin, 'loading').includes('Загрузить файл'));
+});
+
 test('loading does not flash a login page or render protected content', () => {
   const html = render('/admin', null, 'loading');
   assert.ok(html.includes('Проверяем сессию'));

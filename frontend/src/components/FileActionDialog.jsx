@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import ModalDialog from './ModalDialog.jsx';
 import { validateFileEdit } from '../utils/fileActions.js';
 
-export default function FileActionDialog({ action, pending, error, fieldErrors, link, onClose, onSubmit }) {
+export default function FileActionDialog({ owner, action, pending, error, fieldErrors, link, onClose, onSubmit }) {
   const [name, setName] = useState(action.file.original_name ?? '');
   const [comment, setComment] = useState(action.file.comment ?? '');
   const [validation, setValidation] = useState('');
@@ -25,6 +25,7 @@ export default function FileActionDialog({ action, pending, error, fieldErrors, 
     } else onSubmit();
   }
   return <ModalDialog title={title} busy={pending} onClose={onClose}>
+    {owner && <p>Хранилище пользователя <strong className="storage-owner">{owner.username}</strong></p>}
     <form onSubmit={submit} noValidate aria-busy={pending}>
       {error && <p className="notice notice-error" role="alert">{error}</p>}
       {action.type === 'edit' && <fieldset disabled={pending}>
