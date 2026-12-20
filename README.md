@@ -220,7 +220,220 @@ Redux хранит текущего пользователя, признаки �
 
 На `http://localhost:5173/tests/admin.browser.html` доступны проверки списка пользователей, статистики, смены прав, удаления, управления хранилищами и ограничений доступа. Страница использует имитацию API. Для проверки мобильного вида установите ширину 390 px в инструментах разработчика и перезагрузите страницу.
 
-В production фронтенд и `/api/` должны обслуживаться с одного origin. Для прямого открытия React-маршрутов веб-сервер должен возвращать `index.html` вне `/api/`. Vite proxy используется только при локальной разработке; конфигурация production будет добавлена при развёртывании.
+В production фронтенд и `/api/` обслуживаются с одного origin. Vite proxy нужен только для локальной разработки.
+
+## Развёртывание на Ubuntu 24.04
+
+Пример рассчитан на PostgreSQL 16, Python 3.12, Node.js 24, Gunicorn и Nginx 1.24. Домен примера — `212-193-190-179.sslip.io`. Если используется другой домен, замените его в настройках Django и Nginx, включая пути сертификата. Порт 8000 и PostgreSQL не должны быть доступны из интернета.
+
+Структура на сервере:
+
+| Путь | Назначение |
+|---|---|
+| `/srv/my-cloud/app` | Копия Git-репозитория |
+| `/srv/my-cloud/venv` | Python-окружение |
+| `/srv/my-cloud/app/.env` | Секретные настройки, вне Git |
+| `/var/lib/my-cloud/files` | Приватные файлы |
+| `/var/www/my-cloud` | Только содержимое `frontend/dist/` |
+| `/var/www/letsencrypt` | Webroot проверки ACME, если выбран этот путь |
+| `deploy/` в репозитории | Примеры systemd, Nginx, зависимости Gunicorn и hook продления TLS |
+
+На уже настроенном сервере не создавайте базу и администратора повторно, не заменяйте `.env` шаблоном. Перед изменениями прочитайте разделы обновления, перехода Nginx и отката ниже. Конфигурации из репозитория сами на сервер не устанавливаются.
+
+### Первая установка
+
+Команды этого раздела предназначены для нового сервера. Выполняйте их из учётной записи с `sudo`:
+
+```sh
+sudo apt update
+sudo apt install git python3.12-venv postgresql postgresql-client nginx certbot rsync
+sudo systemctl enable --now postgresql nginx
+sudo adduser --system --group --home /srv/my-cloud mycloud
+sudo install -d -o mycloud -g mycloud -m 750 /srv/my-cloud/app /var/lib/my-cloud/files
+sudo -u mycloud git clone https://github.com/DASFL/my-cloud.git /srv/my-cloud/app
+sudo -u mycloud python3.12 -m venv /srv/my-cloud/venv
+sudo -u mycloud /srv/my-cloud/venv/bin/pip install -r /srv/my-cloud/app/deploy/requirements.txt
+sudo -u postgres createuser --pwprompt my_cloud
+sudo -u postgres createdb --owner=my_cloud my_cloud
+sudo -u mycloud cp /srv/my-cloud/app/.env.example /srv/my-cloud/app/.env
+sudo chmod 600 /srv/my-cloud/app/.env
+sudo -u mycloud /srv/my-cloud/venv/bin/python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())'
+sudo -u mycloud nano /srv/my-cloud/app/.env
+```
+
+Для первой установки запишите сгенерированный ключ в `.env`, пароль роли PostgreSQL введите вручную. Не передавайте секреты аргументами команд и не отправляйте содержимое `.env` в Git или переписку. На существующем сервере сохраняйте прежние ключ и пароли.
+
+Нужен Node.js 24 с npm, например через [официальную установку Node.js](https://nodejs.org/en/download). Пакет `nodejs` из стандартного репозитория Ubuntu может иметь другую основную версию. Перед сборкой проверьте `node --version` и `npm --version`. На VPS с 1 ГБ RAM удобнее собрать frontend на локальной машине с Node.js 24 и перенести только `dist/`; сборка на сервере требует свободной памяти и swap.
+
+### Production-переменные
+
+Отредактируйте существующий `.env`, не заменяя остальные значения:
+
+```dotenv
+DJANGO_DEBUG=0
+DJANGO_ALLOWED_HOSTS=212-193-190-179.sslip.io
+DJANGO_LOG_LEVEL=INFO
+DJANGO_SECURE_COOKIES=1
+DJANGO_CSRF_TRUSTED_ORIGINS=https://212-193-190-179.sslip.io
+DJANGO_TRUST_PROXY_SSL_HEADER=1
+DJANGO_SECURE_SSL_REDIRECT=1
+DJANGO_HSTS_SECONDS=0
+PUBLIC_APP_ORIGIN=https://212-193-190-179.sslip.io
+FILE_STORAGE_ROOT=/var/lib/my-cloud/files
+FILE_UPLOAD_MAX_BYTES=26214400
+VITE_FILE_UPLOAD_MAX_BYTES=26214400
+```
+
+Параметры `POSTGRES_*` оставьте соответствующими существующей локальной базе. Django не читает `.env` автоматически: systemd передаёт его через `EnvironmentFile`. Для ручных команд ниже используется Bash и `source`; записывайте значения в совместимом формате `NAME='value'`, без `export` и подстановок оболочки.
+
+Включайте `DJANGO_TRUST_PROXY_SSL_HEADER=1` и `DJANGO_SECURE_SSL_REDIRECT=1` вместе только после проверки, что Gunicorn слушает исключительно `127.0.0.1:8000`, а Nginx заменяет `X-Forwarded-Proto` значением `$scheme`. Иначе возможны подмена HTTPS или цикл redirect. Пример прокси также заменяет `X-Forwarded-For` адресом клиента: он рассчитан на один доверенный Nginx, без CDN перед ним. Не включайте `USE_X_FORWARDED_HOST`.
+
+Сначала оставьте HSTS выключенным. После проверки HTTPS и продления сертификата можно поставить `DJANGO_HSTS_SECONDS=300` и раскомментировать `https "max-age=300";` в map Nginx. Nginx задаёт заголовки внешнего ответа, поэтому изменения должны совпадать в двух местах. Для временного домена не включаются `includeSubDomains` и `preload`.
+
+Локальные значения из `.env.example` сохраняют HTTP: доверие прокси, HTTPS redirect, HSTS и Secure-cookie выключены. `DJANGO_DEBUG=1` включается отдельно при необходимости. Кадры запрещены (`DENY`), защита MIME (`nosniff`) включена в обоих режимах.
+
+### Миграции, сборка и Gunicorn
+
+Из учётной записи оператора запустите оболочку пользователя приложения:
+
+```sh
+sudo -u mycloud -H bash
+cd /srv/my-cloud/app
+set -a
+source .env
+set +a
+cd backend
+/srv/my-cloud/venv/bin/python manage.py check --database default
+/srv/my-cloud/venv/bin/python manage.py check --deploy
+/srv/my-cloud/venv/bin/python manage.py migrate --plan
+/srv/my-cloud/venv/bin/python manage.py migrate
+```
+
+Только на новой установке активируйте администратора командой `bootstrap_admin` со скрытым вводом пароля, как описано в локальной инструкции. На существующем сервере этого делать не нужно. Сборка React выполняется из этого же репозитория:
+
+```sh
+cd /srv/my-cloud/app/frontend
+npm ci
+npm test
+npm run build
+exit
+```
+
+Публикуйте только `frontend/dist/`, не весь проект. Перед обновлением существующего каталога сохраните его копию для отката. Закрытый API оставляйте закрытым до отдельного решения о запуске:
+
+```sh
+sudo install -d -o root -g www-data -m 755 /var/www/my-cloud
+sudo rsync -a --delete --chown=root:www-data --chmod=D755,F644 /srv/my-cloud/app/frontend/dist/ /var/www/my-cloud/
+sudo install -m 644 /srv/my-cloud/app/deploy/my-cloud.service /etc/systemd/system/my-cloud.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now my-cloud
+sudo systemctl restart my-cloud
+sudo systemctl status my-cloud --no-pager
+sudo ss -ltnp
+```
+
+Убедитесь, что Gunicorn слушает только loopback. Служба работает от `mycloud`, пишет только в приватное хранилище и временный каталог. Gunicorn access log не включён, чтобы он не дублировал URL с публичными токенами. Ошибки приложения доступны через `sudo journalctl -u my-cloud -n 50 --no-pager`. Не публикуйте журналы целиком.
+
+При HSTS=300 `check --deploy` оставляет `security.W005` (нет includeSubDomains) и `security.W021` (нет preload). Это намеренно для sslip.io. При HSTS=0 остаётся только `security.W004` о выключенном HSTS. Предупреждения не подавляются; любые другие нужно разобрать до запуска.
+
+### Nginx и HTTPS
+
+Основной пример — [deploy/nginx/my-cloud.conf](deploy/nginx/my-cloud.conf). Он подключается в контексте `http`, как обычный файл Ubuntu `sites-enabled`. Общие proxy-настройки и заголовки вынесены в snippets. Уровень `location` не добавляет собственных `add_header`, поэтому заголовки сервера сохраняются и в Nginx 1.24, в том числе на ошибках.
+
+`/api/health/` доступен, остальной API по умолчанию отвечает 503 через отдельный `my-cloud-api-gate.conf`. Это сохраняет режим подготовки. В итоговом режиме после удаления только `return 503;` API проксируется в Gunicorn. Прямые переходы `/login`, `/register`, `/files`, `/admin` открывают SPA. Отсутствующие assets и JS/CSS возвращают 404. Лимит тела — 30 МиБ с запасом для multipart над лимитом файла 25 МиБ. Приватное хранилище не имеет `alias` или публичного URL.
+
+Access log использует нормализованный URI с заменой `/api/shared/{token}/...` на `/api/shared/[redacted]`, без query string и Referer. Формат одинаков для HTTP redirect и HTTPS. Для публичного download отключён Nginx error log, который иначе может записать исходный URI; Django фильтрует токены своим обработчиком. Не включайте стандартный combined log или Gunicorn access log для этих запросов. При появлении CDN или дополнительных журналов настройте их отдельно.
+
+Для нового сервера сначала получите сертификат через временный HTTP server-блок. Не подключайте финальный HTTPS-блок до появления сертификата:
+
+```sh
+sudo install -d -m 755 /var/www/letsencrypt/.well-known/acme-challenge
+sudo install -m 644 /srv/my-cloud/app/deploy/nginx/acme-bootstrap.conf /etc/nginx/sites-available/my-cloud-acme
+sudo ln -s /etc/nginx/sites-available/my-cloud-acme /etc/nginx/sites-enabled/my-cloud-acme
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/letsencrypt -d 212-193-190-179.sslip.io
+```
+
+Reload выполняется только после успешного `nginx -t`. После выдачи сертификата установите snippets и финальный файл командами следующего раздела. На новом сервере заменяется только ссылка `my-cloud-acme`, а на существующем — три перечисленные ниже ссылки. Не подключайте bootstrap одновременно с финальным HTTP-блоком.
+
+На существующем сервере сертификат повторно не выпускайте. Сначала проверьте `sudo certbot certificates`, реальное имя lineage и пути `fullchain.pem`/`privkey.pem`. Если имя содержит суффикс, исправьте оба пути в примере Nginx. Сохраните текущий способ продления и проверьте webroot в `/etc/letsencrypt/renewal/<имя-сертификата>.conf`. Не редактируйте этот файл вручную. Если webroot отличается, безопаснее использовать прежний путь и в Nginx. При осознанной смене webroot Certbot 2.3+ поддерживает `certbot reconfigure --cert-name <имя> --webroot-path /var/www/letsencrypt` с тестовым продлением; для других authenticators сначала проверьте `certbot --help reconfigure`.
+
+### Переход с трёх конфигураций Nginx
+
+Выполняйте в согласованное окно обновления. До reload текущие workers продолжают обслуживать прежнюю конфигурацию. Не оставляйте одновременно старые и новые блоки одного домена.
+
+1. Сохраните `/etc/nginx`, существующий systemd unit и `.env` в закрытый каталог, например `/root/my-cloud-backup-YYYYMMDD-HHMM`. Каталог должен иметь права 700. Отдельно сохраните `/var/www/my-cloud` и хеш Git. Не кладите резервные копии в webroot или репозиторий. Проверьте `sudo nginx -T`: найдите все блоки этого домена и убедитесь, что `my-cloud`, `my-cloud-acme`, `my-cloud-https` действительно подключены из `sites-enabled`.
+2. Сверьте сертификат и ACME webroot. Установите snippets и новый файл, пока не подключая его:
+
+```sh
+cd /srv/my-cloud/app
+sudo install -m 644 deploy/nginx/security-headers.conf /etc/nginx/snippets/my-cloud-security-headers.conf
+sudo install -m 644 deploy/nginx/proxy.conf /etc/nginx/snippets/my-cloud-proxy.conf
+sudo install -m 644 deploy/nginx/api-gate.conf /etc/nginx/snippets/my-cloud-api-gate.conf
+sudo install -m 644 deploy/nginx/my-cloud.conf /etc/nginx/sites-available/my-cloud-final
+sudoedit /etc/nginx/sites-available/my-cloud-final
+```
+
+3. После проверки путей удалите только прежние символьные ссылки. Если вместо ссылки найден обычный файл или блок подключён иначе, остановитесь и разберите конфигурацию; файл не удаляйте. Затем подключите новый файл:
+
+```sh
+for site in my-cloud my-cloud-acme my-cloud-https; do
+    if [ -L "/etc/nginx/sites-enabled/$site" ]; then
+        sudo unlink "/etc/nginx/sites-enabled/$site"
+    else
+        printf 'Нет ожидаемой ссылки: %s\n' "$site"
+        break
+    fi
+done
+```
+
+Следующие команды выполняются только если все три ссылки были найдены и убраны:
+
+```sh
+sudo ln -s /etc/nginx/sites-available/my-cloud-final /etc/nginx/sites-enabled/my-cloud-final
+sudo nginx -t
+```
+
+При любой ошибке восстановите ссылки из резервной копии, проверьте конфигурацию и не делайте reload. При успехе проверьте отсутствие предупреждений о конфликтующих `server_name`, затем `sudo systemctl reload nginx`. Убедитесь, что health отвечает 200, а `/api/auth/csrf/` по-прежнему 503.
+
+Проверьте ACME, положив временный текстовый файл в выбранный challenge-каталог и запросив его по HTTP без redirect, затем удалите файл. Для Certbot установите hook и проверьте продление:
+
+```sh
+sudo install -m 755 deploy/certbot-reload-nginx /etc/letsencrypt/renewal-hooks/deploy/my-cloud-reload
+sudo certbot renew --cert-name 212-193-190-179.sslip.io --dry-run --run-deploy-hooks
+sudo systemctl list-timers --all
+```
+
+Используйте реальное имя сертификата из `certbot certificates`. Убедитесь, что существует действующий Certbot timer (или cron, если Certbot установлен таким способом). Hook проверяет конфигурацию перед reload. Одного действующего сертификата недостаточно для подтверждения renewal.
+
+### Открытие API и проверка приложения
+
+Открытие — отдельное действие после проверки настроек, loopback Gunicorn, HTTPS, миграций и renewal. До него оставьте gate с `return 503;`. Когда запуск разрешён, удалите только эту директиву через `sudoedit /etc/nginx/snippets/my-cloud-api-gate.conf`, выполните `sudo nginx -t` и лишь при успехе `sudo systemctl reload nginx`.
+
+Проверьте HTTP redirect на HTTPS, health без цепочки перенаправлений, сертификат и заголовки:
+
+```sh
+curl -I http://212-193-190-179.sslip.io/files
+curl -i https://212-193-190-179.sslip.io/api/health/
+curl -i https://212-193-190-179.sslip.io/api/auth/csrf/
+curl -I https://212-193-190-179.sslip.io/assets/missing.js
+curl -I https://212-193-190-179.sslip.io/.env
+curl -I https://212-193-190-179.sslip.io/media/test.txt
+```
+
+Последние три запроса должны дать 404, не содержимое `index.html`. Cookie CSRF и сессии должны иметь Secure; сессионная cookie также HttpOnly. В браузере проверьте регистрацию, вход, сохранение сессии, загрузку, редактирование, скачивание с совпадением байтов, публичную ссылку в гостевом окне, удаление и выход. Проверьте запрет чужих файлов и прямые переходы на React-маршруты, отсутствие ошибок ресурсов. Сравните access logs HTTP и HTTPS с известным тестовым токеном: токен должен отсутствовать. Не считайте Python-тесты заменой этим внешним проверкам.
+
+### Обновление из GitHub и откат
+
+Перед обновлением проверьте свободный диск (`df -h`), состояние служб, чистоту `git status`, резервную копию базы PostgreSQL и приватных файлов. Копия должна быть согласованной: на время резервирования и миграций закройте API через gate, дождитесь завершения текущих запросов и остановите Gunicorn. Приложение на 10 ГБ диска быстро исчерпает место; храните резервные копии отдельно от webroot и контролируйте ротацию журналов. Сохраняйте также `.env`, Nginx, systemd unit, прежнюю сборку и зависимости Python. Архив `.env` должен быть доступен только root.
+
+Из учётной записи `mycloud`, в `/srv/my-cloud/app`, выполните `git status --short`, `git rev-parse HEAD`, затем `git fetch origin` и `git pull --ff-only origin main`. При локальных изменениях или расхождении истории остановитесь. Не используйте force, reset или rebase. Установите зависимости из `deploy/requirements.txt`, выполните проверки Django, `migrate --plan` и миграции, соберите React в `frontend/dist/` по инструкциям выше. На VPS используйте `manage.py migrate`, а не `makemigrations`.
+
+Backend-тесты запускаются только на отдельной тестовой базе PostgreSQL, подготовленной заранее; роль production не должна получать CREATEDB ради тестов. Проверьте имя базы перед запуском. Сборку React сначала проверьте до копирования в webroot. Далее обновите файлы frontend, перезапустите `my-cloud`, проверьте health, `nginx -t`, reload и сохранность закрытого API. Открывайте gate только после отдельной проверки. Полную остановку PostgreSQL выполнять не нужно.
+
+При неудаче оставьте API закрытым. Восстановите прежние Nginx-файлы и ссылки, удалив только добавленную ссылку `my-cloud-final`, если её не было в резервной копии; восстановите прежние unit, `.env` и сборку. После `nginx -t` выполните reload, после восстановления unit — `systemctl daemon-reload` и restart `my-cloud`. Не перезаписывайте БД и пользовательские файлы автоматически. Если новая миграция несовместима со старым кодом, оставьте обслуживание закрытым и согласуйте восстановление согласованной резервной копии; простой откат Nginx не откатывает схему БД. Для отката кода можно подготовить отдельный checkout сохранённого хеша в новом каталоге и переключить unit на него, сохранив историю основной копии. Проверьте health и браузерные сценарии перед повторным открытием API.
+
+Параметры прокси и HSTS описаны в [Django settings](https://docs.djangoproject.com/en/5.2/ref/settings/#secure-proxy-ssl-header), наследование заголовков — в [документации Nginx](https://nginx.org/en/docs/http/ngx_http_headers_module.html), изменение renewal и deploy hooks — в [руководстве Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html#modifying-the-renewal-configuration-of-existing-certificates).
 
 ## Задание
 

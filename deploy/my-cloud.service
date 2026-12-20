@@ -1,0 +1,22 @@
+[Unit]
+Description=My Cloud Django
+After=network.target postgresql.service
+
+[Service]
+User=mycloud
+Group=mycloud
+WorkingDirectory=/srv/my-cloud/app/backend
+EnvironmentFile=/srv/my-cloud/app/.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/my-cloud/venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 2 --timeout 60 --error-logfile -
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/my-cloud/files
+
+[Install]
+WantedBy=multi-user.target
