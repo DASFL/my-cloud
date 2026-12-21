@@ -11,6 +11,36 @@ My Cloud — дипломный проект по курсу «Fullstack-раз�
 - JavaScript, React, Redux, React Router.
 - Vite для сборки фронтенда.
 
+## Структура проекта
+
+| Каталог или файл | Назначение |
+|---|---|
+| `backend/manage.py` | Команды Django: проверки, тесты, миграции и запуск локального сервера |
+| `backend/config/` | Настройки окружения и PostgreSQL в `settings.py`, маршруты в `urls.py`, WSGI для Gunicorn, health check и общие ошибки в `views.py` |
+| `backend/config/log_filters.py` | Маскирование публичных токенов в сообщениях и исключениях перед выводом в журнал |
+| `backend/accounts/` | Модель пользователя (`models.py`), валидация и сериализаторы, API регистрации/сессий в `views.py`, административные API в `admin_views.py` |
+| `backend/accounts/management/commands/` | Первоначальная настройка администратора `bootstrap_admin` и восстановительная очистка `cleanup_orphan_files` |
+| `backend/files/` | Модель `StoredFile`, сериализаторы метаданных, файловые API, административные маршруты и безопасные дисковые операции в `storage.py` |
+| `backend/accounts/migrations/`, `backend/files/migrations/` | Версионируемая схема PostgreSQL и первоначальная запись администратора |
+| `backend/*/tests.py`, `backend/*/test_*.py` | Тесты моделей, API, сессий, CSRF, прав доступа, хранения и production-настроек; работают на отдельной PostgreSQL test-базе |
+| `frontend/src/main.jsx`, `frontend/src/App.jsx` | Инициализация React/Redux и маршруты приложения |
+| `frontend/src/pages/` | Главная, вход, регистрация, файловое хранилище, пользователи и страница неизвестного адреса |
+| `frontend/src/components/` | Общая навигация, проверка сессии и маршрутов, диалоги загрузки и действий с файлами/пользователями |
+| `frontend/src/store/` | Redux store и состояние пользователя/сессии в `authSlice.js` |
+| `frontend/src/api/client.js` | Относительные запросы `/api/`, cookie, CSRF, JSON и обработка HTTP-ошибок |
+| `frontend/src/validation/`, `frontend/src/utils/` | Проверки форм, форматирование метаданных и подготовка файловых действий |
+| `frontend/src/styles.css`, `frontend/index.html`, `frontend/vite.config.js` | Стили, HTML-точка входа, сборка и локальный proxy к Django |
+| `frontend/tests/` | Node-тесты и отдельные браузерные страницы `*.browser.html` с имитацией API |
+| `deploy/requirements.txt` | Backend-зависимости для production, включая Gunicorn |
+| `deploy/my-cloud.service` | systemd unit запуска Gunicorn; его параметры командной строки находятся в `ExecStart`, отдельного `gunicorn.conf.py` нет |
+| `deploy/nginx/` | Итоговый сайт `my-cloud.conf`, временный ACME-сайт `acme-bootstrap.conf`, proxy, защитные заголовки и gate для закрытия API |
+| `deploy/nginx_log_receiver.py`, `deploy/my-cloud-nginx-log.*`, `deploy/nginx-log.conf` | Локальный обработчик Nginx error log, его systemd service/socket и зависимость Nginx от сокета |
+| `deploy/test_nginx.py` | Изолированные HTTP/HTTPS-проверки конфигурации Nginx и безопасного журналирования |
+| `deploy/certbot-reload-nginx` | Certbot deploy hook: проверка Nginx и reload после обновления сертификата; выпуск сертификата и timer описаны ниже |
+| `.env.example`, `docs/ASSIGNMENT_ORIGINAL.md` | Безопасный пример переменных окружения и исходное задание |
+
+Инструкции локального запуска Django, PostgreSQL и React находятся в следующем разделе. Установка Nginx/Gunicorn, TLS, systemd и обновление сервера описаны в разделе «Развёртывание на Ubuntu 24.04». `.env`, базы, загруженные файлы, `node_modules` и результаты сборки не входят в Git.
+
 ## Локальная проверка и запуск
 
 Для запуска нужны Python 3.12, PostgreSQL и Node.js 24 с npm. Серверную часть проверяли с PostgreSQL 17.
@@ -342,7 +372,48 @@ sudo ss -ltnp
 
 `/api/health/` доступен, остальной API по умолчанию отвечает 503 через отдельный `my-cloud-api-gate.conf`. Это сохраняет режим подготовки. В итоговом режиме после удаления только `return 503;` API проксируется в Gunicorn. Прямые переходы `/login`, `/register`, `/files`, `/admin` открывают SPA. Отсутствующие assets и JS/CSS возвращают 404. Лимит тела — 30 МиБ с запасом для multipart над лимитом файла 25 МиБ. Приватное хранилище не имеет `alias` или публичного URL.
 
-Access log использует нормализованный URI с заменой `/api/shared/{token}/...` на `/api/shared/[redacted]`, без query string и Referer. Формат одинаков для HTTP redirect и HTTPS. Для публичного download отключён Nginx error log, который иначе может записать исходный URI; Django фильтрует токены своим обработчиком. Не включайте стандартный combined log или Gunicorn access log для этих запросов. При появлении CDN или дополнительных журналов настройте их отдельно.
+Access log пишет безопасную категорию маршрута, метод, статус, размер и время запроса. Неизвестные пути заменяются на `/[other]`, файловые идентификаторы и публичные ссылки — на `[redacted]`. Query string, Referer и исходный `$request` не записываются. Формат одинаков для HTTP redirect и HTTPS и не зависит от статуса ответа. Лимит тела остаётся 30 МиБ; Nginx возвращает 413 с JSON `detail` и защитными заголовками.
+
+Nginx не поддерживает замену частей стандартного error log. Поэтому ошибки всех location, включая публичные ссылки, поступают через приватный Unix datagram socket в небольшой Python-обработчик и только затем в journal. Обработчик не использует сторонних пакетов: он маскирует request/upstream/referrer и токеноподобные строки, включая URL-кодирование и другой регистр пути. Причина, уровень и время ошибки сохраняются. Ошибки публичных запросов целиком не отключаются. Django применяет ту же маскировку к сообщениям и текстам исключений.
+
+До подключения bootstrap или итогового сайта установите обработчик и зависимость Nginx:
+
+```sh
+cd /srv/my-cloud/app
+sudo install -m 644 deploy/my-cloud-nginx-log.socket deploy/my-cloud-nginx-log.service /etc/systemd/system/
+sudo install -d -m 755 /etc/systemd/system/nginx.service.d
+sudo install -m 644 deploy/nginx-log.conf /etc/systemd/system/nginx.service.d/my-cloud-log.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now my-cloud-nginx-log.socket
+sudo systemctl start my-cloud-nginx-log.service
+sudo systemctl is-active my-cloud-nginx-log.socket my-cloud-nginx-log.service
+```
+
+Проверьте права чтения каталога приложения для `www-data`, не открывая `.env` и приватное хранилище. В примере Ubuntu Nginx workers работают от `www-data`: сверьте директиву `user` установленного Nginx. Если используется другая учётная запись, согласуйте владельца socket и службу с ней, не открывайте socket через chmod 666. Скрипт запускается системным Python 3, а не Django-окружением. Доступ к сокету есть только у root и `www-data`; сам обработчик работает от `www-data`, без root и без внешнего сетевого порта. systemd ограничивает его память 48 МиБ и CPU 10% одного ядра. Сообщения свыше 8192 байт отбрасываются с фиксированным уведомлением без содержимого; некорректный UTF-8 заменяется, управляющие Unicode-символы экранируются. Вывод ограничен 8192 символами на сообщение.
+
+Drop-in использует `Wants=` и `After=`: при запуске Nginx socket запрашивается раньше него, но остановка/ошибка socket не останавливает сайт. После reboot включённый socket восстанавливается systemd, обработчик активируется входящей записью. При падении обработчика предусмотрен restart с задержкой 2 с. Пока reader отсутствует или его очередь заполнена, Nginx продолжает обслуживать HTTP и может терять error-сообщения; доставка syslog datagram не гарантируется. При restart Nginx живой socket/receiver остаются независимыми. После восстановления socket по прежнему пути Nginx переподключается при следующих записях. Остановка только service может закончиться повторной активацией из socket; для обслуживания останавливайте оба, понимая потерю сообщений за этот период.
+
+Контролируйте состояние службы и свободное место. Access log остаётся в `/var/log/nginx/my-cloud-access.log`, обработанные ошибки доступны через `sudo journalctl -u my-cloud-nginx-log --since today --no-pager`. Стандартный global error log Nginx нужен для ошибок запуска и конфигурации; в обоих server-блоках запросы используют обработчик. Не добавляйте сырой error log на уровне location, combined log или Gunicorn access log. Дополнительные virtual host, CDN и журналы требуют отдельной настройки.
+
+Если обработчик попал в failed/start-limit, сначала устраните причину (путь к скрипту, права, память, journal), затем выполните:
+
+```sh
+sudo systemctl reset-failed my-cloud-nginx-log.socket my-cloud-nginx-log.service
+sudo systemctl start my-cloud-nginx-log.socket my-cloud-nginx-log.service
+sudo systemctl is-active my-cloud-nginx-log.socket my-cloud-nginx-log.service
+```
+
+Эти команды сами не меняют Nginx или gate. Не перенаправляйте ошибки в сырой файл как аварийный обход маскирования.
+
+Успешные прикладные события выводятся в журнал `my-cloud` на INFO, неверный вход — на WARNING, серверные сбои — на ERROR. Контекст ограничен типом события, ID действующего пользователя/владельца/файла и новым значением роли; имена, email, комментарии, содержимое и секреты не записываются. Повторное получение ссылки имеет отдельную запись `file.share`, а `file.download` означает подготовку ответа, не завершённую передачу. Настройка `DJANGO_LOG_LEVEL` сохраняется. Worker logger `gunicorn.error` после загрузки Django использует тот же безопасный formatter, включая ошибки HTTP-парсера. Команда запуска в systemd не включает preload или сторонние logconfig; при изменении способа запуска повторите тест Gunicorn ниже.
+
+Изолированный регресс Nginx можно выполнить на машине с Python 3, backend-зависимостями из `deploy/requirements.txt`, OpenSSL CLI и установленным Nginx с HTTP SSL/PCRE. Запускайте тесты от непривилегированного пользователя: так Nginx не переключит workers на nobody, которому недоступен временный каталог. На Ubuntu из корня проекта:
+
+```sh
+sudo -u mycloud env NGINX_BINARY="$(command -v nginx)" /srv/my-cloud/venv/bin/python -m unittest discover -s deploy -v
+```
+
+Тесты создают только временные каталоги, одноразовый сертификат и loopback-порты. Используются файлы из `deploy/nginx/` с заменой путей/портов; gate открыт только в тестовой копии, для Nginx вместо Django используется тестовый upstream. Отдельный настоящий Gunicorn загружает Django и проверяет маскирование parser errors в stdout/stderr; БД этому тесту не нужна. Проверяются реальные 413/403/404/500, redirect, произвольный метод/протокол, сохранение причин ошибок, падение reader, отсутствие socket, заполнение очереди и reload/restart Nginx. При отсутствии Nginx или Gunicorn соответствующая часть будет SKIP; это не успешная проверка. Активация socket/service, CPU/cgroup-ограничения и reboot именно на Ubuntu проверяются отдельно.
 
 Для нового сервера сначала получите сертификат через временный HTTP server-блок. Не подключайте финальный HTTPS-блок до появления сертификата:
 
@@ -433,7 +504,20 @@ Backend-тесты запускаются только на отдельной �
 
 При неудаче оставьте API закрытым. Восстановите прежние Nginx-файлы и ссылки, удалив только добавленную ссылку `my-cloud-final`, если её не было в резервной копии; восстановите прежние unit, `.env` и сборку. После `nginx -t` выполните reload, после восстановления unit — `systemctl daemon-reload` и restart `my-cloud`. Не перезаписывайте БД и пользовательские файлы автоматически. Если новая миграция несовместима со старым кодом, оставьте обслуживание закрытым и согласуйте восстановление согласованной резервной копии; простой откат Nginx не откатывает схему БД. Для отката кода можно подготовить отдельный checkout сохранённого хеша в новом каталоге и переключить unit на него, сохранив историю основной копии. Проверьте health и браузерные сценарии перед повторным открытием API.
 
-Параметры прокси и HSTS описаны в [Django settings](https://docs.djangoproject.com/en/5.2/ref/settings/#secure-proxy-ssl-header), наследование заголовков — в [документации Nginx](https://nginx.org/en/docs/http/ngx_http_headers_module.html), изменение renewal и deploy hooks — в [руководстве Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html#modifying-the-renewal-configuration-of-existing-certificates).
+### Применение изменений журналирования и ответа 413
+
+Эти действия выполняются в согласованное окно после публикации проверенного коммита. Сначала сохраните текущие конфигурации и согласованную резервную копию по предыдущему разделу. Закройте API существующим gate по согласованию, дождитесь запросов и обновите исходники обычным `git pull --ff-only`. В этих исправлениях нет изменений схемы БД или зависимостей; проверьте это через `makemigrations --check --dry-run` и `migrate --check`, не создавая миграции на сервере.
+
+1. Выполните проверки Django с реальным production-окружением. Backend-тесты запускайте на отдельной базе, а не production. Повторите изолированный Nginx-регресс из раздела выше.
+2. Установите socket/service и drop-in по разделу «Nginx и HTTPS». Проверьте `sudo systemd-analyze verify /etc/systemd/system/my-cloud-nginx-log.socket /etc/systemd/system/my-cloud-nginx-log.service`, затем `is-active` обоих. При ошибке не переключайте error log на сокет.
+3. Сравните `deploy/nginx/my-cloud.conf` с установленным сайтом: сохраните реальные certificate/webroot, защитные заголовки и согласованную HSTS-настройку. Перенесите JSON 413, безопасный map/log_format и error_log через syslog во все HTTP/HTTPS server-блоки этого сайта. Уберите прежнее отключение error log на публичном location. Не перезаписывайте действующий API gate закрытым шаблоном или пустым файлом по ошибке. Bootstrap ACME на действующем HTTPS-сайте подключать не нужно.
+4. До reload проверьте `sudo nginx -t`. При успехе выполните `sudo systemctl restart my-cloud-nginx-log.service`, `sudo systemctl restart my-cloud` и `sudo systemctl reload nginx`. Новых запросов к production от локальных тестов нет; проверку сервера выполняйте отдельно. При ошибке восстановите конфигурацию до reload и оставьте согласованный режим обслуживания.
+5. Проверьте health, CSRF, вход и операции своего временного аккаунта. Для 413 отправьте только заголовки запроса с Content-Length 31 457 281 и Expect: 100-continue, без большого файла: ожидаются 413, application/json и detail. Проверьте HTTP redirect, ошибки 403/404 и отсутствие искусственного маркера ссылки в access log и обработанном journal. Намеренно вызывать 500 на работающем сервере не нужно — этот сценарий покрывает изолированный тест.
+6. Запишите начало контрольного интервала. Для проверки журналов используйте искусственный 43-символьный маркер, а не рабочую публичную ссылку; смотрите только число совпадений после начала этого интервала. Старые строки не удаляйте ради нулевого счётчика. Отдельно проверьте присутствие безопасных INFO-событий в journal `my-cloud` и причины ошибки в journal `my-cloud-nginx-log`. Удалите только созданные тестовые данные и восстановите согласованное состояние gate.
+
+Если потребуется откат, сначала верните прежний сайт Nginx, проверьте `nginx -t` и выполните reload. После подтверждения рабочего сайта удалите только установленный нами drop-in `/etc/systemd/system/nginx.service.d/my-cloud-log.conf` и выполните `sudo systemctl daemon-reload`. Затем `sudo systemctl disable --now my-cloud-nginx-log.socket` и `sudo systemctl stop my-cloud-nginx-log.service`. Если этих units/drop-in не было до обновления, после остановки можно удалить только эти два новых unit-файла из `/etc/systemd/system/` и повторить daemon-reload. Если они уже существовали, восстановите сохранённые версии вместо удаления. До переключения Nginx обработчик не выключайте: иначе ошибки временно потеряются. Для приложения используйте сохранённую версию кода по предыдущему разделу. БД, пользовательские файлы и журналы при этом не очищаются. Неприменённые и непроверенные на сервере изменения не означают завершённого развёртывания.
+
+Параметры прокси и HSTS описаны в [Django settings](https://docs.djangoproject.com/en/5.2/ref/settings/#secure-proxy-ssl-header), наследование заголовков — в [документации Nginx](https://nginx.org/en/docs/http/ngx_http_headers_module.html), [syslog Nginx](https://nginx.org/en/docs/syslog.html), активация Unix-сокета — в [systemd.socket](https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html), изменение renewal и deploy hooks — в [руководстве Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html#modifying-the-renewal-configuration-of-existing-certificates). Дополнительные инструменты: [Django REST Framework](https://www.django-rest-framework.org/), [Vite](https://vite.dev/guide/), [Gunicorn](https://docs.gunicorn.org/en/stable/deploy.html).
 
 ## Задание
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=Redact My Cloud Nginx errors before journaling
+Requires=my-cloud-nginx-log.socket
+After=my-cloud-nginx-log.socket
+
+[Service]
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/python3 /srv/my-cloud/app/deploy/nginx_log_receiver.py
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=48M
+CPUQuota=10%

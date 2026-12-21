@@ -81,6 +81,10 @@ class AdminUserDetailView(APIView):
             user.is_staff = serializer.validated_data["is_staff"]
             user.save(update_fields=["is_staff"])
             result = users_with_storage_totals().get(pk=user.pk)
+        logger.info(
+            "event=admin.role_changed actor_id=%s user_id=%s is_staff=%s",
+            request.user.pk, user.pk, user.is_staff,
+        )
         return Response(AdminUserSerializer(result).data)
 
     def delete(self, request, user_id):
@@ -117,4 +121,5 @@ class AdminUserDetailView(APIView):
                     user_id, type(error).__name__, getattr(error, "errno", None),
                 )
             return Response({"detail": "Не удалось завершить удаление пользователя."}, status=500)
+        logger.info("event=admin.user_deleted actor_id=%s user_id=%s", request.user.pk, user_id)
         return Response(status=204)

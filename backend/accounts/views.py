@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib.auth import authenticate, login, logout
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
@@ -12,6 +14,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .serializers import LoginSerializer, RegistrationSerializer, SessionUserSerializer
+
+logger = logging.getLogger(__name__)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -32,6 +36,10 @@ class RegistrationView(CreateAPIView):
     renderer_classes = [JSONRenderer]
     serializer_class = RegistrationSerializer
 
+    def perform_create(self, serializer):
+        user = serializer.save()
+        logger.info("event=auth.register user_id=%s", user.pk)
+
 
 @method_decorator([never_cache, csrf_protect], name="dispatch")
 class LoginView(APIView):
@@ -44,11 +52,13 @@ class LoginView(APIView):
         serializer.is_valid(raise_exception=True)
         user = authenticate(request, **serializer.validated_data)
         if user is None:
+            logger.warning("event=auth.login_rejected")
             return Response(
                 {"detail": "Неверный логин или пароль."}, status=status.HTTP_403_FORBIDDEN
             )
 
         login(request, user)
+        logger.info("event=auth.login user_id=%s", user.pk)
         return Response(SessionUserSerializer(user).data)
 
 
@@ -69,5 +79,7 @@ class LogoutView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
+        user_id = request.user.pk
         logout(request)
+        logger.info("event=auth.logout user_id=%s", user_id)
         return Response({"detail": "Вы вышли из аккаунта."})

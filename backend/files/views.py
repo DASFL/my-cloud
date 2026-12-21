@@ -45,6 +45,9 @@ class FileOwnerMixin:
     def get_owner(self, request):
         return request.user
 
+    def log_operation(self, request, event, owner_id, file_id):
+        logger.info("event=%s actor_id=%s owner_id=%s file_id=%s", event, request.user.pk, owner_id, file_id)
+
 
 @method_decorator(never_cache, name="dispatch")
 class FileListView(FileOwnerMixin, APIView):
@@ -70,6 +73,7 @@ class FileListView(FileOwnerMixin, APIView):
                 {"detail": "Не удалось сохранить файл."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        self.log_operation(request, "file.upload", stored.owner_id, stored.pk)
         return Response(StoredFileSerializer(stored).data, status=status.HTTP_201_CREATED)
 
 
@@ -85,6 +89,10 @@ class FileDetailView(FileOwnerMixin, APIView):
         serializer = StoredFileUpdateSerializer(stored, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if "original_name" in serializer.validated_data:
+            self.log_operation(request, "file.rename", stored.owner_id, stored.pk)
+        if "comment" in serializer.validated_data:
+            self.log_operation(request, "file.comment_updated", stored.owner_id, stored.pk)
         return Response(StoredFileSerializer(stored).data)
 
     def delete(self, request, file_id, **kwargs):
@@ -94,8 +102,9 @@ class FileDetailView(FileOwnerMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        owner = self.get_owner(request)
         try:
-            delete_stored_file(self.get_owner(request), file_id)
+            delete_stored_file(owner, file_id)
         except StoredFile.DoesNotExist:
             raise NotFound("Файл не найден.") from None
         except (DatabaseError, OSError, ValueError, RuntimeError):
@@ -103,6 +112,7 @@ class FileDetailView(FileOwnerMixin, APIView):
                 {"detail": "Не удалось удалить файл."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        self.log_operation(request, "file.delete", owner.pk, file_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -113,7 +123,8 @@ class FileShareView(FileOwnerMixin, APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request, file_id, **kwargs):
-        owned_files = StoredFile.objects.filter(owner=self.get_owner(request))
+        owner = self.get_owner(request)
+        owned_files = StoredFile.objects.filter(owner=owner)
         try:
             origin = public_origin()
         except (ValidationError, ValueError):
@@ -129,10 +140,11 @@ class FileShareView(FileOwnerMixin, APIView):
         except DatabaseError:
             logger.error("Не удалось создать ссылку для файла %s.", file_id)
             return Response({"detail": "Не удалось создать публичную ссылку."}, status=500)
+        self.log_operation(request, "file.share", owner.pk, file_id)
         return Response({"url": origin + reverse("shared-download", args=[token])})
 
 
-def download_response(files):
+def download_response(files, actor_id=None):
     with ExitStack() as cleanup:
         try:
             stored = files.get()
@@ -153,6 +165,10 @@ def download_response(files):
             raise NotFound("Файл недоступен.")
 
         cleanup.pop_all()
+        logger.info(
+            "event=file.download actor_id=%s owner_id=%s file_id=%s public=%s",
+            actor_id, stored.owner_id, stored.pk, actor_id is None,
+        )
         return response
 
 
@@ -171,7 +187,9 @@ class FileDownloadView(FileOwnerMixin, DownloadView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, file_id, **kwargs):
-        return download_response(StoredFile.objects.filter(owner=self.get_owner(request), pk=file_id))
+        return download_response(
+            StoredFile.objects.filter(owner=self.get_owner(request), pk=file_id), request.user.pk,
+        )
 
 
 class SharedDownloadView(DownloadView):

@@ -1,0 +1,12 @@
+[Unit]
+Description=Private socket for My Cloud Nginx error logs
+
+[Socket]
+ListenDatagram=/run/my-cloud-nginx-log.sock
+SocketUser=www-data
+SocketGroup=www-data
+SocketMode=0600
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

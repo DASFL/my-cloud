@@ -21,3 +21,9 @@ test('unknown outcomes do not claim the file was not uploaded', () => {
     assert.ok(message.includes('Файл мог загрузиться') && !message.includes('private details'));
   }
 });
+
+test('Nginx JSON 413 keeps the upload size message', () => {
+  const message = uploadError({ status: 413, data: { detail: 'Размер запроса превышает допустимый лимит.' } });
+  assert.ok(message.includes('слишком большой'));
+  assert.ok(!message.includes('Файл мог загрузиться'));
+});
